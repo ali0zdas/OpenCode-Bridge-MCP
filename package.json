@@ -1,18 +1,36 @@
 {
-  "name": "agy-opencode-bridge-mcp",
-  "version": "1.0.0",
-  "description": "Zero-config Model Context Protocol (MCP) bridge and autonomous server manager connecting Google Antigravity to OpenCode subagents (DeepSeek V4.1 Flash Free, OpenRouter, Ollama, NVIDIA, and 75+ providers).",
+  "name": "opencode-bridge-mcp",
+  "version": "2.0.0",
+  "description": "Host-agnostic Model Context Protocol (MCP) bridge, Workhorse Profile manager, and MCP App Studio connecting Google Antigravity, Claude Code/Desktop, and OpenAI Codex CLI to OpenCode subagents across 75+ providers.",
   "main": "src/index.js",
   "bin": {
+    "opencode-bridge-mcp": "./src/index.js",
     "agy-opencode-bridge-mcp": "./src/index.js"
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node test/verify-bridge.js"
+    "setup": "node src/cli-install.js",
+    "build:ui": "node scripts/build-ui.js",
+    "test": "node test/test-unit-and-protocol.js",
+    "test:live": "node test/verify-bridge.js"
   },
+  "keywords": [
+    "mcp",
+    "mcp-app",
+    "opencode",
+    "antigravity",
+    "claude-code",
+    "codex",
+    "subagent",
+    "workhorse"
+  ],
   "license": "MIT",
   "author": "Ali Özdaş",
   "engines": {
     "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.1",
+    "esbuild": "^0.25.0"
   }
 }
