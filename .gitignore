@@ -1,11 +1,42 @@
+# Dependencies
 node_modules/
+
+# Environment files
 .env
+.env.*
+!.env.example
+
+# Logs, coverage & caches
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+coverage/
+.nyc_output/
+.cache/
+.npm/
+
+# Runtime & temporary state
+.opencode-bridge-state.json
+.opencode-serve.pid
+*.pid
+*.tmp
+
+# Editor & OS files
 .DS_Store
 Thumbs.db
-.opencode-bridge-state.json
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Local scratch files
+/snake.html
 
 # Agent context memory & internal operational files
-TASK_MEMORY.md
-KNOWN_ISSUES.md
-AGENTS.md
+/TASK_MEMORY.md
+/KNOWN_ISSUES.md
+/AGENTS.md
