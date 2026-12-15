@@ -1,25 +1,31 @@
 #!/usr/bin/env node
 
 /**
- * Model Context Protocol (MCP) Server for OpenCode Bridge
- * 
- * Provides an MCP stdio server over JSON-RPC 2.0 connecting Google Antigravity
- * to OpenCode subagents and models.
- * 
- * Zero external npm runtime dependencies.
+ * Model Context Protocol (MCP) Server for OpenCode Bridge v2
+ *
+ * Host-agnostic MCP stdio server over JSON-RPC 2.0 connecting Google Antigravity,
+ * Claude Code / Claude Desktop, OpenAI Codex CLI, and any MCP client to OpenCode
+ * subagents with named workhorse profiles, smart model resolution, and MCP App UIs.
  */
 
+const fs = require('fs');
+const path = require('path');
 const readline = require('readline');
-const { TOOL_DEFINITIONS, executeTool } = require('./tools');
+const {
+  DASHBOARD_APP_URI,
+  TASK_CARD_APP_URI,
+  UI_RESOURCES,
+  TOOL_DEFINITIONS,
+  executeToolDetailed
+} = require('./tools');
 
-const SERVER_NAME = 'agy-opencode-bridge-mcp';
-const SERVER_VERSION = '1.0.0';
+const SERVER_NAME = 'opencode-bridge-mcp';
+const SERVER_VERSION = '2.0.0';
 const PROTOCOL_VERSION = '2024-11-05';
 
 /**
  * Sends a JSON-RPC 2.0 response strictly to stdout.
- * 
- * @param {object} message 
+ * @param {object} message
  */
 function sendJsonRpc(message) {
   const json = JSON.stringify(message);
@@ -28,17 +34,43 @@ function sendJsonRpc(message) {
 
 /**
  * Logs informational messages strictly to stderr so stdout remains pure JSON-RPC.
- * 
- * @param {string} msg 
+ * @param {string} msg
  */
 function logDebug(msg) {
   process.stderr.write(`[${SERVER_NAME}] ${msg}\n`);
 }
 
 /**
+ * Loads a bundled MCP App HTML document from disk (with env override for live dev).
+ * @param {string} uri
+ * @returns {string}
+ */
+function readUiResourceHtml(uri) {
+  const distDir = path.resolve(__dirname, '..', 'dist', 'ui');
+  let filePath = null;
+
+  if (uri === DASHBOARD_APP_URI) {
+    filePath = process.env.OPENCODE_BRIDGE_DASHBOARD_HTML || path.join(distDir, 'dashboard.html');
+  } else if (uri === TASK_CARD_APP_URI) {
+    filePath = process.env.OPENCODE_BRIDGE_TASK_CARD_HTML || path.join(distDir, 'task-card.html');
+  }
+
+  if (!filePath) {
+    throw new Error(`Unknown UI resource URI: ${uri}`);
+  }
+
+  if (!fs.existsSync(filePath)) {
+    throw new Error(
+      `MCP App bundle not found at "${filePath}". Run "npm run build:ui" to generate the UI bundles.`
+    );
+  }
+
+  return fs.readFileSync(filePath, 'utf8');
+}
+
+/**
  * Handles incoming JSON-RPC 2.0 requests and notifications.
- * 
- * @param {object} req 
+ * @param {object} req
  */
 async function handleRequest(req) {
   if (!req || typeof req !== 'object') {
@@ -60,7 +92,8 @@ async function handleRequest(req) {
           result: {
             protocolVersion: clientProtocol,
             capabilities: {
-              tools: {}
+              tools: {},
+              resources: {}
             },
             serverInfo: {
               name: SERVER_NAME,
@@ -72,7 +105,6 @@ async function handleRequest(req) {
       }
 
       case 'notifications/initialized': {
-        // Notification received after client initialization handshake
         logDebug('Client initialized successfully');
         break;
       }
@@ -115,22 +147,28 @@ async function handleRequest(req) {
           return;
         }
 
-        logDebug(`Executing tool "${toolName}" with args: ${JSON.stringify(toolArgs)}`);
+        logDebug(`Executing tool "${toolName}"`);
 
         try {
-          const textOutput = await executeTool(toolName, toolArgs);
+          const outcome = await executeToolDetailed(toolName, toolArgs);
+          const resultPayload = {
+            content: [
+              {
+                type: 'text',
+                text: outcome.text
+              }
+            ],
+            isError: false
+          };
+
+          if (outcome.structuredContent !== undefined) {
+            resultPayload.structuredContent = outcome.structuredContent;
+          }
+
           sendJsonRpc({
             jsonrpc: '2.0',
             id,
-            result: {
-              content: [
-                {
-                  type: 'text',
-                  text: textOutput
-                }
-              ],
-              isError: false
-            }
+            result: resultPayload
           });
         } catch (toolError) {
           logDebug(`Tool "${toolName}" encountered error: ${toolError.message}`);
@@ -148,6 +186,62 @@ async function handleRequest(req) {
             }
           });
         }
+        break;
+      }
+
+      case 'resources/list': {
+        sendJsonRpc({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            resources: UI_RESOURCES
+          }
+        });
+        break;
+      }
+
+      case 'resources/read': {
+        const uri = params?.uri;
+        if (!uri) {
+          sendJsonRpc({
+            jsonrpc: '2.0',
+            id,
+            error: {
+              code: -32602,
+              message: "Missing parameter 'uri' in resources/read"
+            }
+          });
+          return;
+        }
+
+        const resourceDef = UI_RESOURCES.find(r => r.uri === uri);
+        if (!resourceDef) {
+          sendJsonRpc({
+            jsonrpc: '2.0',
+            id,
+            error: {
+              code: -32002,
+              message: `Resource not found: ${uri}`
+            }
+          });
+          return;
+        }
+
+        const html = readUiResourceHtml(uri);
+        sendJsonRpc({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            contents: [
+              {
+                uri,
+                mimeType: resourceDef.mimeType,
+                text: html,
+                _meta: resourceDef._meta
+              }
+            ]
+          }
+        });
         break;
       }
 
@@ -184,6 +278,19 @@ async function handleRequest(req) {
  * Initializes the stdio JSON-RPC loop.
  */
 function main() {
+  // Support CLI setup shortcut: `opencode-bridge-mcp setup ...`
+  if (process.argv[2] === 'setup' || process.argv[2] === 'install') {
+    const { runCliInstaller } = require('./cli-install');
+    runCliInstaller(process.argv.slice(3)).then(
+      () => process.exit(0),
+      (err) => {
+        console.error(err.message || err);
+        process.exit(1);
+      }
+    );
+    return;
+  }
+
   logDebug(`Starting ${SERVER_NAME} v${SERVER_VERSION}...`);
 
   const rl = readline.createInterface({
@@ -231,3 +338,10 @@ function main() {
 if (require.main === module) {
   main();
 }
+
+module.exports = {
+  SERVER_NAME,
+  SERVER_VERSION,
+  handleRequest,
+  readUiResourceHtml
+};

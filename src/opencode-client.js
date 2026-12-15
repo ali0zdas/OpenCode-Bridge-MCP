@@ -14,7 +14,8 @@ const fs = require('fs');
 const os = require('os');
 const { spawn, spawnSync } = require('child_process');
 
-const STATE_FILE_PATH = path.join(os.tmpdir(), 'agy-opencode-bridge-state.json');
+const STATE_FILE_PATH = path.join(os.tmpdir(), 'opencode-bridge-state.json');
+const LEGACY_STATE_FILE_PATH = path.join(os.tmpdir(), 'agy-opencode-bridge-state.json');
 
 /**
  * Resolves the OpenCode CLI executable automatically across platforms and install locations.
@@ -221,13 +222,15 @@ function findFreePort(startPort = 4096) {
  * @returns {object|null}
  */
 function readState() {
-  try {
-    if (fs.existsSync(STATE_FILE_PATH)) {
-      const raw = fs.readFileSync(STATE_FILE_PATH, 'utf8');
-      return JSON.parse(raw);
+  for (const filePath of [STATE_FILE_PATH, LEGACY_STATE_FILE_PATH]) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const raw = fs.readFileSync(filePath, 'utf8');
+        return JSON.parse(raw);
+      }
+    } catch {
+      // Ignore corrupt or unreadable state file
     }
-  } catch {
-    // Ignore corrupt or unreadable state file
   }
   return null;
 }
@@ -249,12 +252,14 @@ function writeState(state) {
  * Cleans up temporary state file.
  */
 function clearState() {
-  try {
-    if (fs.existsSync(STATE_FILE_PATH)) {
-      fs.unlinkSync(STATE_FILE_PATH);
+  for (const filePath of [STATE_FILE_PATH, LEGACY_STATE_FILE_PATH]) {
+    try {
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    } catch {
+      // Ignore error
     }
-  } catch {
-    // Ignore error
   }
 }
 
@@ -599,7 +604,7 @@ async function runSubagentPrompt({
   modelID = 'deepseek-v4.1-flash-free',
   effort = 'default',
   sessionID = null,
-  title = 'antigravity-subagent-task',
+  title = 'opencode-subagent-task',
   directory = null,
   timeoutMs = 180000
 }) {
@@ -800,6 +805,110 @@ async function runSubagentPrompt({
   };
 }
 
+/**
+ * Lists providers and summarizes model availability from OpenCode.
+ * Attempts GET /api/provider first for connected status, falling back to /api/model aggregation.
+ *
+ * @returns {Promise<Array<{ id: string, name: string, connected: boolean, modelCount: number, freeCount: number }>>}
+ */
+async function listProviders() {
+  const server = await ensureServer();
+  const [modelsRes, providerRes] = await Promise.all([
+    makeHttpRequest({
+      method: 'GET',
+      url: server.url,
+      path: '/api/model',
+      headers: getAuthHeader(server.password)
+    }).catch(() => ({ statusCode: 0, data: [] })),
+    makeHttpRequest({
+      method: 'GET',
+      url: server.url,
+      path: '/api/provider',
+      headers: getAuthHeader(server.password),
+      timeout: 5000
+    }).catch(() => ({ statusCode: 0, data: null }))
+  ]);
+
+  const rawModels = Array.isArray(modelsRes.data) ? modelsRes.data : (modelsRes.data?.data || []);
+  const connectedSet = new Set();
+  const providerNames = new Map();
+
+  if (providerRes.statusCode === 200 && providerRes.data) {
+    const pData = providerRes.data?.data || providerRes.data;
+    if (Array.isArray(pData?.connected)) {
+      for (const id of pData.connected) connectedSet.add(String(id).toLowerCase());
+    }
+    const allList = Array.isArray(pData?.all) ? pData.all : (Array.isArray(pData) ? pData : []);
+    for (const p of allList) {
+      if (!p || !p.id) continue;
+      providerNames.set(String(p.id).toLowerCase(), p.name || p.id);
+      if (p.connected === true || p.authenticated === true || p.source) {
+        connectedSet.add(String(p.id).toLowerCase());
+      }
+    }
+  }
+
+  const byProvider = new Map();
+  for (const m of rawModels) {
+    const pid = m.providerID || 'unknown';
+    const key = pid.toLowerCase();
+    if (!byProvider.has(key)) {
+      byProvider.set(key, {
+        id: pid,
+        name: providerNames.get(key) || pid,
+        connected: connectedSet.size > 0 ? connectedSet.has(key) : true,
+        modelCount: 0,
+        freeCount: 0
+      });
+    }
+    const entry = byProvider.get(key);
+    entry.modelCount += 1;
+    const isFree = (Array.isArray(m.cost) && m.cost[0]?.input === 0 && m.cost[0]?.output === 0) ||
+                   (m.cost === 0) ||
+                   (m.id && m.id.includes('free')) ||
+                   (m.name && m.name.toLowerCase().includes('free'));
+    if (isFree) entry.freeCount += 1;
+  }
+
+  return Array.from(byProvider.values()).sort((a, b) => {
+    if (a.connected !== b.connected) return a.connected ? -1 : 1;
+    return b.modelCount - a.modelCount;
+  });
+}
+
+/**
+ * Lists recent OpenCode sessions.
+ *
+ * @param {object} [options]
+ * @param {number} [options.limit=15]
+ * @returns {Promise<Array<{ id: string, title: string, created?: number, updated?: number, directory?: string }>>}
+ */
+async function listSessions({ limit = 15 } = {}) {
+  const server = await ensureServer();
+  const res = await makeHttpRequest({
+    method: 'GET',
+    url: server.url,
+    path: '/api/session',
+    headers: getAuthHeader(server.password),
+    timeout: 8000
+  });
+
+  if (res.statusCode !== 200) {
+    return [];
+  }
+
+  const rawList = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+  return rawList
+    .slice(0, limit)
+    .map(s => ({
+      id: s.id,
+      title: s.title || 'Untitled session',
+      created: s.time?.created || s.createdAt || null,
+      updated: s.time?.updated || s.updatedAt || null,
+      directory: s.directory || s.location?.directory || null
+    }));
+}
+
 module.exports = {
   resolveOpenCodeBinary,
   makeHttpRequest,
@@ -809,5 +918,7 @@ module.exports = {
   stopServer,
   getServerStatus,
   listModels,
+  listProviders,
+  listSessions,
   runSubagentPrompt
 };
