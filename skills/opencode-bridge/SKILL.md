@@ -1,133 +1,58 @@
 ---
 name: opencode-bridge
-description: Delegate tasks to OpenCode subagents (any provider/model including free DeepSeek V4.1 Flash Free) via the agy-opencode-bridge-mcp server, with automatic background daemon management and reasoning effort control.
+description: Delegate tasks to OpenCode subagents across 75+ providers (OpenCode free tier, GitHub Copilot, Ollama, OpenRouter, etc.) using named Workhorse Profiles (@fast, @copilot, @deep), sticky active defaults, smart model resolution, and the interactive OpenCode Workhorse Studio MCP App.
 ---
 
-# OpenCode Bridge Subagent Skill
+# OpenCode Bridge Subagent Skill (v2.0)
 
-The `opencode-bridge` skill enables Google Antigravity to autonomously orchestrate, spawn, and collaborate with **OpenCode subagents**. By delegating code generation, extensive refactoring, exploratory spikes, or debugging runs to OpenCode, the Antigravity primary agent can execute tasks concurrently, harness specialized LLM providers, and optimize token expenditure.
-
----
-
-## 1. Mandatory Model, Provider & Effort Protocol
-
-> [!IMPORTANT]
-> The Antigravity primary agent **MUST** follow this interactive gate whenever delegating a task to OpenCode.
-
-### Universal Provider Support
-OpenCode natively supports over 75+ AI model providers, including:
-- **`opencode`** (Native OpenCode Zen services)
-- **`openrouter`** (OpenRouter multi-model aggregation)
-- **`nvidia`** (NVIDIA NIM APIs)
-- **`orcarouter`** (OrcaRouter)
-- **`ollama`** (Local offline inference)
-- **`anthropic`**, **`openai`**, **`google`**, **`groq`**, **`mistral`**, etc.
-
-### Default Configuration (Free Tier)
-When no specific paid or external model is requested, OpenCode provides a native **100% free tier**:
-- **Provider**: `opencode`
-- **Model**: `deepseek-v4.1-flash-free`
-- **Effort (`variant`)**: `default` (Supported levels: `low`, `high`, `max`, `default`)
-
-### Decision Gate Matrix
-
-```text
-User Request Received
-       │
-       ▼
-Did user specify provider, model, or effort?
-(e.g., "Use deepseek-v4.1-flash-free", "use default", "with high effort", "via openrouter/claude-3-7-sonnet")
-       │
-       ├──► YES ──► IMMEDIATELY invoke `opencode_delegate_task` with requested params.
-       │            (Zero unnecessary questions or delays).
-       │
-       └──► NO  ──► PROMPT USER CONCISELY:
-                    "Which provider, model, and reasoning effort would you like to use?
-                     (Reply **'default'** to use **`opencode / deepseek-v4.1-flash-free (default effort)`**)."
-                    Wait for user response before delegating.
-```
-
-#### Example Prompt to User
-```text
-I am ready to delegate this task to an OpenCode subagent. 
-Which provider, model, and reasoning effort would you like to use?
-(Reply **"default"** to use **`opencode / deepseek-v4.1-flash-free (default effort)`**).
-```
+The `opencode-bridge` skill connects your host agent (**Google Antigravity**, **Claude Code / Desktop**, or **OpenAI Codex CLI**) to local **OpenCode subagents** with zero manual daemon setup and zero repetitive model-configuration friction.
 
 ---
 
-## 2. Autonomous Daemon Management (`opencode serve`)
+## 1. Workhorse Profiles & Smart Resolution (Zero-Friction Flow)
 
-The `agy-opencode-bridge-mcp` server features a built-in **Auto-Lifecycle Process Manager**.
+Instead of asking the user for `provider + model + free/paid + effort` on every turn, `opencode-bridge` uses a 3-tier resolution system backed by `~/.opencode-bridge/profiles.json` (shared across AGY, Claude, and Codex):
 
-- **Zero Manual Setup**: The user does **never** need to open a separate terminal to run `opencode serve`.
-- **Automatic Health Check**: When `opencode_delegate_task` is called, the bridge checks if the OpenCode daemon is alive at `http://127.0.0.1:4096/api/info`.
-- **Auto-Spawn**: If the daemon is not running, the bridge automatically spawns `opencode serve --port 4096 --hostname 127.0.0.1` in the background, waits for the HTTP health check to succeed, and proceeds with the task.
-- **Manual Control (Optional)**: If the agent needs to diagnose or reset the daemon, use `opencode_server_control`:
-  - `action: "status"` — Checks whether the daemon is active, PID, port, and version.
-  - `action: "start"` — Explicitly spins up the background daemon.
-  - `action: "restart"` — Restarts the daemon (useful if OpenCode state becomes stale).
-  - `action: "stop"` — Cleanly shuts down the daemon process.
+1. **Named Workhorse Profiles (`@alias`)**:
+   - Examples: `@fast` (`opencode/deepseek-v4.1-flash-free`), `@copilot` (`github-copilot/claude-sonnet-4.5`), `@coder` (`github-copilot/gpt-5.3-codex`, `high`), `@deep` (`opencode/deepseek-v4-pro`, `max`).
+   - When the user mentions an alias (e.g., *"run with `@copilot`"*), pass `profile: "copilot"` to `opencode_delegate_task`.
+2. **Sticky Active Default**:
+   - When the user delegates without specifying a model or profile, **call `opencode_delegate_task` directly** without asking questions — it automatically uses the active default profile.
+   - Switch defaults anytime via `opencode_manage_profiles(action: "set_active", name: "copilot")` or from the **OpenCode Studio** side pane.
+3. **Smart Fuzzy Resolution**:
+   - If the user names a model without a provider (e.g., *"use deepseek flash"*), pass `model: "deepseek flash"`.
+   - The bridge filters to **connected providers** and ranks matches by `providerPriority` and `preferFree`.
+   - Only ask the user to choose if the tool returns an **ambiguous** candidate list (2–5 concise choices).
+
+---
+
+## 2. Interactive OpenCode Workhorse Studio (MCP App)
+
+On UI-capable hosts (such as **Google Antigravity** and **Claude Desktop**), call `opencode_open_dashboard` (or let the user open **OpenCode Studio** from the side pane `+` menu or left sidebar) to:
+- View and switch the **Active Workhorse** in one click
+- Create, edit, or delete named `@profile` presets
+- Browse live models across connected providers with search + **Free Only** filter
+- Reorder `providerPriority` and toggle `preferFree`
+- Monitor/restart the OpenCode daemon and resume recent sessions
+
+CLI hosts (Codex CLI, Claude Code) ignore MCP App metadata seamlessly and receive clean Markdown tables and summaries.
 
 ---
 
 ## 3. MCP Tools Reference
 
-The `opencode-bridge` MCP server provides the following core tools:
-
-### `opencode_delegate_task`
-Dispatches a coding task, instruction, or query to an OpenCode subagent.
-
-**Parameters:**
-- `prompt` (*string, required*): Detailed prompt describing the task, files to edit, acceptance criteria, and constraints.
-- `provider` (*string, optional*): AI provider ID (e.g. `'opencode'`, `'openrouter'`, `'nvidia'`, `'orcarouter'`, `'ollama'`). Defaults to `"opencode"`.
-- `model` (*string, optional*): Model name (e.g. `'deepseek-v4.1-flash-free'`, `'deepseek-v4-pro'`). Defaults to `"deepseek-v4.1-flash-free"`.
-- `effort` (*string, optional*): Reasoning effort variant: `'default'`, `'none'`, `'low'`, `'medium'`, `'high'`, `'xhigh'`, `'max'`, `'thinking'` (default: `"default"`).
-- `session_id` (*string, optional*): Existing session ID for multi-turn conversations. If omitted, a fresh session is initialized.
-- `directory` (*string, optional*): Working directory for the OpenCode agent. Defaults to the active workspace.
-- `title` (*string, optional*): Short descriptive title for the session.
-
-### `opencode_list_models`
-Queries available models and reasoning effort variants directly from OpenCode.
-
-**Parameters:**
-- `provider` (*string, optional*): Filter by provider ID (e.g. `'opencode'`, `'openrouter'`, `'nvidia'`, `'ollama'`).
-- `query` (*string, optional*): Search keyword matching model ID, name, or family (e.g. `'deepseek'`, `'free'`, `'claude'`).
-- `free_only` (*boolean, optional*): If true, filters only for 100% free models.
-
-### `opencode_server_control`
-Manages the lifecycle of the local `opencode serve` process.
-
-**Parameters:**
-- `action` (*string, required*): `'status'` | `'start'` | `'restart'` | `'stop'` (default: `'status'`).
+| Tool | Purpose |
+| :--- | :--- |
+| `opencode_delegate_task` | Dispatch a task using `profile`, sticky active default, `provider/model`, or fuzzy `model` query. Supports `effort`, `session_id`, `directory`. |
+| `opencode_manage_profiles` | `list`, `get_active`, `set_active`, `upsert`, `delete`, `set_preferences`, `resolve` for workhorse profiles. |
+| `opencode_list_models` | Query available models & reasoning variants (filter by `provider`, `query`, `free_only`, `connected_only`). |
+| `opencode_server_control` | Manage the background `opencode serve` daemon (`status`, `start`, `restart`, `stop`). |
+| `opencode_open_dashboard` | Open the interactive **OpenCode Studio** MCP App panel (`profiles`, `models`, `preferences`, `sessions`). |
 
 ---
 
-## 4. Multi-Turn Session Continuity
+## 4. Multi-Turn Session Continuity & Best Practices
 
-When an OpenCode subagent completes a step, `opencode_delegate_task` returns:
-```json
-{
-  "session_id": "ses_019294a8-6b82-7fd1-9f21-99884511ab22",
-  "status": "completed",
-  "response": "Refactoring complete. 3 files updated, 12 unit tests passing.",
-  "model": "deepseek-v4.1-flash-free",
-  "provider": "opencode",
-  "effort": "default"
-}
-```
-
-### Continuing Follow-Up Turns
-To ask follow-up questions, request adjustments, or run consecutive pipeline phases in the same workspace context:
-1. Retain the `session_id`.
-2. Pass `session_id: "ses_..."` in subsequent `opencode_delegate_task` calls.
-3. OpenCode retains complete conversational memory, previously inspected ASTs, and context files across all turns within that session.
-
----
-
-## 5. Execution Workflow & Best Practices
-
-1. **Task Scoping**: When delegating to OpenCode, provide explicit file paths, exact acceptance requirements, and verification commands (e.g., `npm test`, `pytest`).
-2. **Autonomous Tool Approval**: Ensure `auto_approve: true` is maintained so OpenCode can read files, write diffs, and run verification tests without blocking on interactive TTY prompts.
-3. **Review & Integration**: Once OpenCode finishes, inspect the modified files in Antigravity, run lint/tests to verify compliance, and report concise results to the user.
-4. **Git Safety Rule**: The Antigravity primary agent and OpenCode subagents must **NEVER** run `git commit` or `git push` autonomously. Always request user confirmation before committing.
+1. **Reuse `session_id`**: Capture `session_id` from `opencode_delegate_task` and pass it on follow-up turns to keep workspace context.
+2. **Autonomous Daemon**: Never ask the user to manually start `opencode serve`. The bridge handles startup, ephemeral password capture, and health checks automatically.
+3. **Git Safety**: Never run `git commit` or `git push` autonomously without explicit user approval.
