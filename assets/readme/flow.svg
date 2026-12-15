@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="380" viewBox="0 0 1200 380"
+     role="img" aria-labelledby="flow-title flow-desc">
+  <title id="flow-title">How a delegated task travels through OpenCode Bridge MCP</title>
+  <desc id="flow-desc">A host agent sends an MCP tool call over stdio JSON-RPC to opencode-bridge-mcp. The bridge resolves subagent profiles, manages the local daemon lifecycle, and calls opencode serve on 127.0.0.1:4096, which routes to connected providers and returns a response with a reusable session ID.</desc>
+
+  <defs>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#60A5FA"/>
+    </marker>
+    <marker id="arrow-violet" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#A78BFA"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="380" rx="28" fill="#0B1020"/>
+
+  <text x="56" y="58" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+        font-size="30" font-weight="700" fill="#F8FAFC">How a delegated task travels</text>
+  <text x="1144" y="56" text-anchor="end"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="15" font-weight="600" letter-spacing="1.2" fill="#94A3B8">LOCAL ONLY · STDIO + HTTP</text>
+
+  <!-- 01 Host -->
+  <text x="56" y="90"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="15" font-weight="600" letter-spacing="1.2" fill="#60A5FA">01 · HOST</text>
+  <rect x="56" y="102" width="232" height="204" rx="16" fill="#0F172A" stroke="#26344E"/>
+  <text x="80" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+        font-size="21" font-weight="700" fill="#F8FAFC">Your AI host</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16">
+    <text x="80" y="174" fill="#93C5FD">Antigravity</text>
+    <text x="80" y="200" fill="#93C5FD">Claude</text>
+    <text x="80" y="226" fill="#93C5FD">Codex CLI</text>
+    <line x1="80" y1="244" x2="264" y2="244" stroke="#1E293B"/>
+    <text x="80" y="268" fill="#CBD5E1">stdio JSON-RPC</text>
+    <text x="80" y="292" fill="#64748B" font-size="15">keeps native host auth</text>
+  </g>
+
+  <line x1="288" y1="204" x2="332" y2="204" stroke="#60A5FA" stroke-width="2.5" marker-end="url(#arrow-blue)"/>
+
+  <!-- 02 Bridge -->
+  <text x="340" y="90"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="15" font-weight="600" letter-spacing="1.2" fill="#60A5FA">02 · BRIDGE</text>
+  <rect x="340" y="102" width="496" height="204" rx="16" fill="#0F172A" stroke="#26344E"/>
+  <text x="364" y="138"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="19" font-weight="600" fill="#F8FAFC">opencode-bridge-mcp</text>
+  <text x="364" y="162" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+        font-size="15" fill="#94A3B8">MCP tools, profiles, and daemon supervision</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <rect x="364" y="178" width="448" height="34" rx="8" fill="#111C33"/>
+    <text x="380" y="201" font-weight="600" fill="#93C5FD">profiles</text>
+    <text x="466" y="201" fill="#E2E8F0">@fast · @copilot · @deep</text>
+
+    <rect x="364" y="220" width="448" height="34" rx="8" fill="#111C33"/>
+    <text x="380" y="243" font-weight="600" fill="#93C5FD">resolver</text>
+    <text x="466" y="243" fill="#E2E8F0">connected · preferFree · priority</text>
+
+    <rect x="364" y="262" width="448" height="34" rx="8" fill="#111C33"/>
+    <text x="380" y="285" font-weight="600" fill="#93C5FD">lifecycle</text>
+    <text x="466" y="285" fill="#E2E8F0">healthcheck · auto-spawn · auth</text>
+  </g>
+
+  <line x1="836" y1="204" x2="872" y2="204" stroke="#60A5FA" stroke-width="2.5" marker-end="url(#arrow-blue)"/>
+
+  <!-- 03 OpenCode -->
+  <text x="880" y="90"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="15" font-weight="600" letter-spacing="1.2" fill="#60A5FA">03 · LOCAL OPENCODE</text>
+  <rect x="880" y="102" width="264" height="204" rx="16" fill="#0F172A" stroke="#26344E"/>
+  <text x="904" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="19" font-weight="600" fill="#F8FAFC">opencode serve</text>
+  <text x="904" y="166" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="15" fill="#93C5FD">127.0.0.1:4096</text>
+  <line x1="904" y1="182" x2="1120" y2="182" stroke="#1E293B"/>
+  <text x="904" y="206" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="15" fill="#94A3B8">connected providers</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <circle cx="910" cy="230" r="4" fill="#22C55E"/>
+    <text x="924" y="236" fill="#E2E8F0">opencode <tspan fill="#86EFAC">· free</tspan></text>
+    <circle cx="910" cy="258" r="4" fill="#60A5FA"/>
+    <text x="924" y="264" fill="#E2E8F0">github-copilot</text>
+    <circle cx="910" cy="286" r="4" fill="#A78BFA"/>
+    <text x="924" y="292" fill="#E2E8F0">ollama · openrouter</text>
+  </g>
+
+  <!-- Return path -->
+  <path d="M1012 306V338Q1012 342 1008 342H176Q172 342 172 338V314"
+        fill="none" stroke="#A78BFA" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow-violet)"/>
+  <text x="600" y="367" text-anchor="middle"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="15" fill="#A5B4FC">response + session_id returned to host · session_id reused on follow-up calls</text>
+</svg>
