@@ -1,0 +1,13 @@
+{
+  "name": "opencode-bridge",
+  "displayName": "OpenCode Bridge & Workhorse Studio",
+  "version": "2.0.0",
+  "description": "Connect Antigravity to local OpenCode subagents across 75+ providers (OpenCode free tier, GitHub Copilot, Ollama, OpenRouter) with named Workhorse Profiles, smart model resolution, autonomous daemon lifecycle, and the interactive OpenCode Studio MCP App.",
+  "logo": "assets/logo.svg",
+  "author": "Ali Özdaş",
+  "suggestedPrompts": [
+    "Open OpenCode Studio so I can configure my workhorse profiles and default subagent",
+    "List my connected OpenCode providers and save a @copilot profile",
+    "Delegate unit test generation for this project to my active OpenCode workhorse"
+  ]
+}

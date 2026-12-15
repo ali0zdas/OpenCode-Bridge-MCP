@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "opencode-bridge": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/../src/index.js"]
+    }
+  }
+}
