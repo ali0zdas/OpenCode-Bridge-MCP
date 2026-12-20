@@ -74,8 +74,7 @@ const TOOL_DEFINITIONS = [
         },
         effort: {
           type: 'string',
-          description: "Optional reasoning effort / variant override ('default', 'none', 'low', 'medium', 'high', 'xhigh', 'max', 'thinking').",
-          enum: profileStore.VALID_EFFORTS
+          description: "Optional reasoning effort / model variant override (e.g. 'default', 'low', 'medium', 'high', 'xhigh', 'max', 'thinking', or provider-specific variants like Copilot's 'efficiency', 'balance', 'intelligence')."
         },
         session_id: {
           type: 'string',
@@ -132,8 +131,7 @@ const TOOL_DEFINITIONS = [
         },
         effort: {
           type: 'string',
-          description: "Default reasoning effort for 'upsert'.",
-          enum: profileStore.VALID_EFFORTS
+          description: "Default reasoning effort / model variant for 'upsert' (e.g. 'default', 'low', 'high', 'max', 'efficiency', 'balance', 'intelligence')."
         },
         description: {
           type: 'string',
@@ -143,6 +141,10 @@ const TOOL_DEFINITIONS = [
           type: 'boolean',
           description: "If true during 'upsert', also sets this profile as the sticky active default.",
           default: false
+        },
+        rename_from: {
+          type: 'string',
+          description: "Optional previous profile alias when renaming an existing profile during 'upsert'."
         },
         prefer_free: {
           type: 'boolean',
@@ -295,7 +297,8 @@ const TOOL_DEFINITIONS = [
         model: { type: 'string' },
         effort: { type: 'string' },
         description: { type: 'string' },
-        setActive: { type: 'boolean' }
+        setActive: { type: 'boolean' },
+        renameFrom: { type: 'string' }
       },
       required: ['name', 'provider', 'model']
     },
@@ -438,25 +441,87 @@ async function fetchScopedModels({ provider, query, free_only, connected_only } 
 }
 
 /**
+ * Loads live models with short retry backoff for freshly started daemons
+ * whose provider/model registry may still be warming up right after /api/info becomes healthy.
+ */
+async function fetchScopedModelsWithRetry(options = {}, { maxAttempts = 1, baseDelayMs = 400 } = {}) {
+  let lastResult = { models: [], providers: [] };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetchScopedModels(options);
+      lastResult = res;
+      if (res.models.length > 0 || attempt === maxAttempts) {
+        return res;
+      }
+    } catch {
+      if (attempt === maxAttempts) {
+        return lastResult;
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, baseDelayMs * attempt));
+  }
+  return lastResult;
+}
+
+/**
  * Builds the dashboard bootstrap snapshot.
  */
-async function buildDashboardSnapshot({ include_models = true, query, provider, free_only = false, connected_only = true, initialTab = 'profiles' } = {}) {
+async function buildDashboardSnapshot({
+  include_models = true,
+  query,
+  provider,
+  free_only = false,
+  connected_only,
+  initialTab = 'profiles',
+  waitForModels = false
+} = {}) {
   const config = profileStore.loadConfig();
+  const effectiveConnectedOnly = typeof connected_only === 'boolean'
+    ? connected_only
+    : (config.preferences?.connectedProvidersOnly ?? true);
   const activeProfile = profileStore.getActiveProfile(config);
   const status = await opencodeClient.getServerStatus();
 
   let providers = [];
   let models = [];
+  let profileMeta = {};
+  let totalModelsAvailable = 0;
+  let totalModelsAllProviders = 0;
   let sessions = [];
 
   if (status.running) {
+    const modelRetryOpts = waitForModels
+      ? { maxAttempts: 5, baseDelayMs: 450 }
+      : { maxAttempts: 2, baseDelayMs: 350 };
+
     const [scoped, sessionList] = await Promise.all([
       include_models
-        ? fetchScopedModels({ query, provider, free_only, connected_only }).catch(() => ({ models: [], providers: [] }))
+        ? fetchScopedModelsWithRetry({ query, provider, free_only, connected_only: effectiveConnectedOnly }, modelRetryOpts)
         : opencodeClient.listProviders().then(p => ({ models: [], providers: p })).catch(() => ({ models: [], providers: [] })),
       opencodeClient.listSessions({ limit: 15 }).catch(() => [])
     ]);
     providers = scoped.providers;
+    const hasConnected = providers.some(p => p.connected);
+    const scopedProviders = (effectiveConnectedOnly && hasConnected)
+      ? providers.filter(p => p.connected)
+      : providers;
+    totalModelsAllProviders = scopedProviders.reduce((sum, p) => sum + (p.modelCount || 0), 0) || scoped.models.length;
+    totalModelsAvailable = scoped.models.length;
+    for (const p of Object.values(config.profiles || {})) {
+      const provLower = (p.provider || '').toLowerCase();
+      const modelLower = (p.model || '').toLowerCase();
+      const key = `${provLower}/${modelLower}`;
+      if (!provLower || !modelLower || profileMeta[key]) continue;
+      const match = scoped.models.find(
+        m => (m.providerID || '').toLowerCase() === provLower && (m.id || '').toLowerCase() === modelLower
+      );
+      if (match) {
+        profileMeta[key] = {
+          contextLimit: match.contextLimit || 0,
+          variants: Array.isArray(match.variants) ? match.variants : []
+        };
+      }
+    }
     // Cap payload to keep MCP result well under 1 MiB trajectory cap
     models = scoped.models.slice(0, 180);
     sessions = sessionList;
@@ -470,6 +535,9 @@ async function buildDashboardSnapshot({ include_models = true, query, provider, 
     activeProfile,
     providers,
     models,
+    profileMeta,
+    totalModelsAvailable,
+    totalModelsAllProviders,
     totalModelsReturned: models.length,
     sessions,
     validEfforts: profileStore.VALID_EFFORTS
@@ -626,16 +694,18 @@ async function executeToolDetailed(name, args = {}) {
 
       if (action === 'upsert') {
         if (!args.name) throw new Error("Missing required parameter: 'name'");
-        const { config, profile } = profileStore.upsertProfile(args.name, {
+        const { config, profile, renamedFrom } = profileStore.upsertProfile(args.name, {
           provider: args.provider,
           model: args.model,
           effort: args.effort || 'default',
           description: args.description || '',
-          setActive: Boolean(args.set_active)
+          setActive: Boolean(args.set_active),
+          renameFrom: args.rename_from || ''
         });
+        const renameNote = renamedFrom ? ` (renamed from \`@${renamedFrom}\`)` : '';
         return {
-          text: `✅ Saved workhorse profile \`@${profile.name}\` → \`${profile.provider}/${profile.model}\` (Effort: \`${profile.effort}\`)${config.activeProfile === profile.name ? ' — set as active default.' : '.'}`,
-          structuredContent: { profile, config, activeProfile: profileStore.getActiveProfile(config) }
+          text: `✅ Saved workhorse profile \`@${profile.name}\`${renameNote} → \`${profile.provider}/${profile.model}\` (Effort: \`${profile.effort}\`)${config.activeProfile === profile.name ? ' — set as active default.' : '.'}`,
+          structuredContent: { profile, renamedFrom: renamedFrom || null, config, activeProfile: profileStore.getActiveProfile(config) }
         };
       }
 
@@ -830,16 +900,17 @@ async function executeToolDetailed(name, args = {}) {
     }
 
     case 'opencode_app_save_profile': {
-      const { config, profile } = profileStore.upsertProfile(args.name, {
+      const { config, profile, renamedFrom } = profileStore.upsertProfile(args.name, {
         provider: args.provider,
         model: args.model,
         effort: args.effort || 'default',
         description: args.description || '',
-        setActive: Boolean(args.setActive)
+        setActive: Boolean(args.setActive),
+        renameFrom: args.renameFrom || ''
       });
       return {
-        text: `Saved @${profile.name}`,
-        structuredContent: { config, profile, activeProfile: profileStore.getActiveProfile(config) }
+        text: renamedFrom ? `Renamed @${renamedFrom} to @${profile.name}` : `Saved @${profile.name}`,
+        structuredContent: { config, profile, renamedFrom: renamedFrom || null, activeProfile: profileStore.getActiveProfile(config) }
       };
     }
 
@@ -872,7 +943,21 @@ async function executeToolDetailed(name, args = {}) {
     }
 
     case 'opencode_app_server_action': {
-      return executeToolDetailed('opencode_server_control', { action: args.action || 'status' });
+      const action = (args.action || 'status').toLowerCase();
+      const actionRes = await executeToolDetailed('opencode_server_control', { action });
+      const config = profileStore.loadConfig();
+      const snapshot = await buildDashboardSnapshot({
+        include_models: action !== 'stop',
+        connected_only: config.preferences?.connectedProvidersOnly ?? true,
+        waitForModels: action === 'start' || action === 'restart'
+      });
+      return {
+        text: actionRes.text,
+        structuredContent: {
+          ...actionRes.structuredContent,
+          snapshot
+        }
+      };
     }
 
     default:

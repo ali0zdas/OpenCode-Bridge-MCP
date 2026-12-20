@@ -534,6 +534,7 @@ async function listModels({ query, provider, free_only } = {}) {
   if (query) {
     const q = query.toLowerCase();
     rawList = rawList.filter(m =>
+      (m.providerID && m.providerID.toLowerCase().includes(q)) ||
       (m.id && m.id.toLowerCase().includes(q)) ||
       (m.name && m.name.toLowerCase().includes(q)) ||
       (m.family && m.family.toLowerCase().includes(q))

@@ -14,6 +14,25 @@ const path = require('path');
 const os = require('os');
 
 const VALID_EFFORTS = ['default', 'none', 'low', 'medium', 'high', 'xhigh', 'max', 'thinking'];
+const EFFORT_PATTERN = /^[a-z0-9][a-z0-9_.:-]{0,31}$/;
+
+/**
+ * Validates and normalizes a model effort/variant identifier.
+ * Accepts any safe provider-specific variant (e.g. Copilot's efficiency/balance/intelligence,
+ * Gemini's minimal/xhigh, DeepSeek's low/high/max) in addition to "default".
+ * @param {string} [effort]
+ * @returns {string}
+ */
+function normalizeEffort(effort) {
+  const clean = String(effort || 'default').trim().toLowerCase();
+  if (!clean) return 'default';
+  if (!EFFORT_PATTERN.test(clean)) {
+    throw new Error(
+      `Invalid effort "${effort}". Use 1-32 lowercase letters, numbers, hyphens, underscores, colons, or dots (e.g. "default", "low", "high", "efficiency", "balance", "intelligence").`
+    );
+  }
+  return clean;
+}
 
 const DEFAULT_CONFIG = {
   version: 2,
@@ -185,7 +204,7 @@ function setActiveProfile(name) {
 }
 
 /**
- * Creates or updates a named workhorse profile.
+ * Creates, updates, or renames a named workhorse profile.
  * @param {string} name
  * @param {object} data
  * @param {string} data.provider
@@ -193,9 +212,10 @@ function setActiveProfile(name) {
  * @param {string} [data.effort='default']
  * @param {string} [data.description='']
  * @param {boolean} [data.setActive=false]
- * @returns {{ config: object, profile: object }}
+ * @param {string} [data.renameFrom] Previous alias when renaming an existing profile
+ * @returns {{ config: object, profile: object, renamedFrom?: string }}
  */
-function upsertProfile(name, { provider, model, effort = 'default', description = '', setActive = false }) {
+function upsertProfile(name, { provider, model, effort = 'default', description = '', setActive = false, renameFrom = '' }) {
   const normalized = assertValidProfileName(name);
   if (!provider || typeof provider !== 'string' || !provider.trim()) {
     throw new Error('Profile requires a non-empty "provider" (e.g. "opencode", "github-copilot").');
@@ -204,15 +224,23 @@ function upsertProfile(name, { provider, model, effort = 'default', description 
     throw new Error('Profile requires a non-empty "model" (e.g. "deepseek-v4.1-flash-free").');
   }
 
-  const normalizedEffort = (effort || 'default').toLowerCase();
-  if (!VALID_EFFORTS.includes(normalizedEffort)) {
-    throw new Error(`Invalid effort "${effort}". Supported: ${VALID_EFFORTS.join(', ')}`);
-  }
+  const normalizedEffort = normalizeEffort(effort);
 
   const config = loadConfig();
-  const existing = config.profiles[normalized] || {};
+  const normalizedOld = renameFrom ? normalizeProfileName(renameFrom) : '';
+  const isRename = Boolean(normalizedOld && normalizedOld !== normalized);
 
-  config.profiles[normalized] = {
+  if (isRename) {
+    if (!config.profiles[normalizedOld]) {
+      throw new Error(`Original profile "@${normalizedOld}" does not exist.`);
+    }
+    if (config.profiles[normalized]) {
+      throw new Error(`Profile "@${normalized}" already exists. Choose a different alias.`);
+    }
+  }
+
+  const existing = (isRename ? config.profiles[normalizedOld] : config.profiles[normalized]) || {};
+  const nextEntry = {
     provider: provider.trim(),
     model: model.trim(),
     effort: normalizedEffort,
@@ -221,6 +249,24 @@ function upsertProfile(name, { provider, model, effort = 'default', description 
       : (existing.description || `${provider.trim()} / ${model.trim()}`)
   };
 
+  if (isRename) {
+    // Preserve profile key ordering when renaming
+    const reordered = {};
+    for (const [k, v] of Object.entries(config.profiles)) {
+      if (k === normalizedOld) {
+        reordered[normalized] = nextEntry;
+      } else {
+        reordered[k] = v;
+      }
+    }
+    config.profiles = reordered;
+    if (config.activeProfile === normalizedOld) {
+      config.activeProfile = normalized;
+    }
+  } else {
+    config.profiles[normalized] = nextEntry;
+  }
+
   if (setActive) {
     config.activeProfile = normalized;
   }
@@ -228,7 +274,8 @@ function upsertProfile(name, { provider, model, effort = 'default', description 
   saveConfig(config);
   return {
     config,
-    profile: { name: normalized, ...config.profiles[normalized] }
+    profile: { name: normalized, ...config.profiles[normalized] },
+    ...(isRename ? { renamedFrom: normalizedOld } : {})
   };
 }
 
@@ -563,6 +610,7 @@ module.exports = {
   DEFAULT_CONFIG,
   getConfigPath,
   normalizeProfileName,
+  normalizeEffort,
   loadConfig,
   saveConfig,
   getActiveProfile,
