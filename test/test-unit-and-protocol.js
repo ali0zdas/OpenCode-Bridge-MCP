@@ -106,8 +106,47 @@ function testProfilesAndSmartResolver() {
   assert.strictEqual(ambiguous.ambiguous, true);
   assert.strictEqual(ambiguous.candidates.length, 2);
 
+  // Rename active profile (@copilot -> @pro) and verify activeProfile follows + order preserved
+  const renamed = profileStore.upsertProfile('@pro', {
+    provider: 'github-copilot',
+    model: 'claude-sonnet-4.5',
+    effort: 'high',
+    description: 'Renamed GitHub Pro Copilot workhorse',
+    renameFrom: 'copilot'
+  });
+  assert.strictEqual(renamed.renamedFrom, 'copilot');
+  assert.strictEqual(renamed.profile.name, 'pro');
+  assert.strictEqual(profileStore.getActiveProfile().name, 'pro');
+  assert.strictEqual(renamed.config.profiles.copilot, undefined);
+  assert(renamed.config.profiles.pro, 'Renamed profile @pro must exist');
+
+  // Provider-specific custom effort/variant names (e.g. GitHub Copilot auto: efficiency/balance/intelligence)
+  const copilotAuto = profileStore.upsertProfile('@copilot-auto', {
+    provider: 'github-copilot',
+    model: 'auto',
+    effort: 'balance',
+    description: 'GitHub Copilot Auto balanced mode'
+  });
+  assert.strictEqual(copilotAuto.profile.effort, 'balance');
+  assert.strictEqual(profileStore.normalizeEffort('Intelligence'), 'intelligence');
+  assert.strictEqual(profileStore.normalizeEffort('efficiency'), 'efficiency');
+  assert.strictEqual(profileStore.normalizeEffort('minimal'), 'minimal');
+  assert.throws(() => profileStore.upsertProfile('bad-effort', {
+    provider: 'github-copilot',
+    model: 'auto',
+    effort: 'not valid!!'
+  }), /Invalid effort/);
+  profileStore.deleteProfile('copilot-auto');
+
+  // Guard against renaming onto an already existing alias
+  assert.throws(() => profileStore.upsertProfile('fast', {
+    provider: 'github-copilot',
+    model: 'claude-sonnet-4.5',
+    renameFrom: 'pro'
+  }), /already exists/);
+
   // Delete profile switches active back cleanly
-  profileStore.deleteProfile('copilot');
+  profileStore.deleteProfile('pro');
   assert.strictEqual(profileStore.getActiveProfile().name, 'fast');
 
   // Guard against deleting last profile
@@ -135,6 +174,10 @@ function testToolSchemasAndPluginManifest() {
 
   const delegateTool = TOOL_DEFINITIONS.find(t => t.name === 'opencode_delegate_task');
   assert.strictEqual(delegateTool._meta.ui.resourceUri, TASK_CARD_APP_URI);
+  assert.strictEqual(delegateTool.inputSchema.properties.effort.enum, undefined, 'delegate effort must accept model-specific variants');
+
+  const manageTool = TOOL_DEFINITIONS.find(t => t.name === 'opencode_manage_profiles');
+  assert.strictEqual(manageTool.inputSchema.properties.effort.enum, undefined, 'manage_profiles effort must accept model-specific variants');
 
   // Verify plugin.json adheres strictly to allowed top-level fields
   const pluginDir = path.resolve(__dirname, '..', 'plugin');
