@@ -80,25 +80,37 @@ html, body {
 .brand-icon {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #2563eb, #7c3aed);
-  color: #fff;
+  border-radius: 7px;
   display: grid;
   place-items: center;
-  font-weight: 700;
-  font-size: 13px;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.brand-logo-svg {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+
+.brand-text {
+  min-width: 0;
 }
 
 .brand-title {
+  margin: 0;
   font-weight: 650;
   font-size: 14px;
+  line-height: 1.25;
   letter-spacing: -0.01em;
 }
 
 .brand-sub {
   font-size: 11px;
   color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status-bar {
@@ -251,6 +263,38 @@ html, body {
   color: var(--text-secondary);
 }
 
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.toast-region {
+  padding: 0 12px;
+}
+
+.toast-region:not(:empty) {
+  padding-top: 10px;
+}
+
+.form-card {
+  border-color: var(--accent);
+}
+
+.form-error {
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.field-hint {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
 /* Forms & Controls */
 .controls-row {
   display: flex;
@@ -267,12 +311,21 @@ html, body {
   padding: 6px 9px;
   font-family: inherit;
   font-size: 12px;
-  outline: none;
 }
 
-.input:focus, .select:focus {
+.input:focus-visible, .select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18);
+}
+
+.btn:focus-visible, .tab-btn:focus-visible, .chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 
 .input-grow {

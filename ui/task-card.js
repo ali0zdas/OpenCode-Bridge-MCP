@@ -56,33 +56,41 @@ function setToast(msg) {
 async function handleContinueSession(sessionID) {
   const caps = app.getHostCapabilities();
   if (caps?.updateModelContext) {
-    await app.updateModelContext({
-      content: [
-        {
-          type: 'text',
-          text: `Continue OpenCode subagent session_id: "${sessionID}"`,
-          _meta: {
-            'com.google.antigravity/ui': { label: `Continue ${sessionID.slice(0, 12)}` }
+    try {
+      await app.updateModelContext({
+        content: [
+          {
+            type: 'text',
+            text: `Continue OpenCode subagent session_id: "${sessionID}"`,
+            _meta: {
+              'com.google.antigravity/ui': { label: `Continue ${sessionID.slice(0, 12)}` }
+            }
           }
-        }
-      ]
-    });
-    setToast('Session attached to your next message.');
+        ]
+      });
+      setToast('Session attached to your next message.');
+    } catch (err) {
+      setToast(`Failed to attach session: ${err.message}`);
+    }
   }
 }
 
 async function handlePickCandidate(candidate) {
   const caps = app.getHostCapabilities();
   if (caps?.sendMessage) {
-    await app.sendMessage({
-      role: 'user',
-      content: [
-        {
-          type: 'text',
-          text: `Use ${candidate.provider}/${candidate.model} for that OpenCode task.`
-        }
-      ]
-    });
+    try {
+      await app.sendMessage({
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: `Use ${candidate.provider}/${candidate.model} for that OpenCode task.`
+          }
+        ]
+      });
+    } catch (err) {
+      setToast(`Failed to send choice: ${err.message}`);
+    }
   }
 }
 
@@ -91,7 +99,7 @@ function render() {
   const shell = el('div', { class: 'app-shell' });
 
   if (state.toast) {
-    shell.appendChild(el('div', { class: 'toast', text: state.toast }));
+    shell.appendChild(el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', text: state.toast }));
   }
 
   if (state.loading && !state.data) {
