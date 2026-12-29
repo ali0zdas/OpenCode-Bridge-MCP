@@ -4,22 +4,14 @@
   <title id="hero-title">OpenCode Bridge MCP v2.0</title>
   <desc id="hero-desc">Host-agnostic MCP bridge that delegates coding tasks from Antigravity, Claude, or Codex to local OpenCode subagents across 75+ providers, with subagent profiles, smart model resolution, and an automatic local daemon.</desc>
 
-  <defs>
-    <linearGradient id="brand-gradient" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#3B82F6"/>
-      <stop offset="100%" stop-color="#7C3AED"/>
-    </linearGradient>
-  </defs>
-
   <rect width="1200" height="390" rx="28" fill="#0B1020"/>
 
-  <g id="brand-mark" transform="translate(60 48)">
-    <rect width="44" height="44" rx="12" fill="url(#brand-gradient)"/>
-    <path d="M11 27C11 19 16 14 22 14C28 14 33 19 33 27" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
-    <path d="M15.5 27C15.5 22 18.2 18.5 22 18.5C25.8 18.5 28.5 22 28.5 27" fill="none" stroke="#DBEAFE" stroke-width="2.5" stroke-linecap="round"/>
-    <circle cx="11" cy="30" r="2.8" fill="#FFFFFF"/>
-    <circle cx="33" cy="30" r="2.8" fill="#FFFFFF"/>
-    <path d="M16 31H28" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round"/>
+  <g id="brand-mark" transform="translate(60 48) scale(0.6875)">
+    <rect x="2" y="2" width="60" height="60" rx="12" fill="#131010"/>
+    <rect x="11" y="18" width="42" height="9" fill="#FFFFFF"/>
+    <rect x="11" y="27" width="9" height="20" fill="#FFFFFF"/>
+    <rect x="44" y="27" width="9" height="20" fill="#FFFFFF"/>
+    <rect x="27.5" y="27" width="9" height="20" fill="#9B9797"/>
   </g>
 
   <text x="118" y="77"
